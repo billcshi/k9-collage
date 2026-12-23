@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-miaow99H8L6XxUQT/YkVjfg68mFXo2PRL38QhPYaVb0='; style-src 'sha256-9ZeJDm1d0xJxjwlYtxthImId/AHBrTkFwXDVFz/TmWM='; img-src data: blob:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0oH2yNyBOF4HptYjJY+qHYs1VTaw1HDCJHoPY+VcrsY='; style-src 'sha256-9ZeJDm1d0xJxjwlYtxthImId/AHBrTkFwXDVFz/TmWM='; img-src data: blob:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1b54'/%3E%3Crect x='14' y='14' width='16' height='16' rx='3' fill='%23f3cf35'/%3E%3Crect x='34' y='14' width='16' height='16' rx='3' fill='%23f3cf35' opacity='.42'/%3E%3Crect x='14' y='34' width='16' height='16' rx='3' fill='%23f3cf35' opacity='.42'/%3E%3Crect x='34' y='34' width='16' height='16' rx='3' fill='%23f3cf35'/%3E%3C/svg%3E">
 <title>K9拼图工坊</title>
 <style>
@@ -263,6 +263,10 @@
       <span id="previewMeta">导出 1810 × 2560 px</span>
     </div>
 
+    <div class="segmented" role="group" aria-label="海报版式">
+      <button type="button" data-layout="full" class="active" aria-pressed="true">完整版</button>
+      <button type="button" data-layout="large" aria-pressed="false">大图版</button>
+    </div>
     <div class="poster-wrap" id="posterWrap">
       <canvas id="poster" width="1810" height="2560" aria-label="K9 puppy play 九宫格拼图预览"></canvas>
       <div class="slot-layer" id="slotLayer"></div>
@@ -327,7 +331,8 @@
     </section>
 
     <section class="panel">
-      <div class="step-head"><span class="step-num">3</span><h2>脚注与导出</h2></div>
+      <div class="step-head"><span class="step-num">3</span><h2 id="exportHeading">脚注与导出</h2>
+      <p class="hint" id="largeHint" hidden>大图版仅保留简短说明。详细步骤和注意事项请查看完整版。</p></div>
       <div class="note-control">
         <div class="control-label">
           <label for="noteSizeRange">脚注字号（全图统一）</label>
@@ -478,7 +483,8 @@
   const NOTE_SIZE_MAX = 12.5;
   const NOTE_SIZE_DEFAULT = 10.4;
 
-  const SLOTS = CARDS.map((card, i) => {
+  let large = false;
+  const fullSlots = CARDS.map((card, i) => {
     const col = COLS[i % 3];
     const row = ROWS[Math.floor(i / 3)];
     return { x: col.x + INFO_W, y: row.y, w: col.w - INFO_W, h: TOP_H };
@@ -536,6 +542,36 @@
   };
 
   const slotEls = [];
+  const SLOTS = fullSlots.map(rect => ({...rect}));
+  const layoutButtons = Array.from(document.querySelectorAll('[data-layout]'));
+  layoutButtons.forEach(button => button.addEventListener('click', () => {
+    const next = button.dataset.layout === 'large';
+    if (state.busy || drag || next === large) return;
+    large = next;
+    SLOTS.forEach((rect,i) => {
+      const col = COLS[i % 3];
+      const photo = state.photos[i];
+      const before = photo && photoMetrics(photo, rect).scale;
+      Object.assign(rect, large ? {x:col.x, y:fullSlots[i].y+42, w:col.w, h:264} : fullSlots[i]);
+      if (photo) {
+        const ratio = photoMetrics(photo, rect).scale / before;
+        photo.panX *= ratio;
+        photo.panY *= ratio;
+        clampPan(photo, rect);
+      }
+      positionSlot(slotEls[i], rect);
+    });
+    layoutButtons.forEach(b => {
+      b.classList.toggle('active', b === button);
+      b.setAttribute('aria-pressed', String(b === button));
+    });
+    document.querySelector('.note-control').hidden = large;
+    document.getElementById('largeHint').hidden = !large;
+    document.getElementById('exportHeading').textContent = large ? '导出大图版' : '脚注与导出';
+    state.lastExport = null;
+    updateUI();
+    scheduleRender();
+  }));
   let pendingOneIndex = -1;
   let drag = null;
   let dragDepth = 0;
@@ -1261,6 +1297,30 @@
     ctx.fillStyle = COLORS.card;
     ctx.fillRect(cx, cy, cw, CARD_H);
 
+    if (large) {
+      ctx.fillStyle = COLORS.navy;
+      ctx.fillRect(cx, cy, cw, 42);
+      ctx.fillStyle = '#f3cf35';
+      ctx.fillRect(cx, cy, 48, 42);
+      ctx.fillStyle = COLORS.navy;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = font(20, 900, FONT_SANS);
+      ctx.fillText(String(index + 1).padStart(2, '0'), cx + 24, cy + 21);
+      ctx.fillStyle = COLORS.white;
+      ctx.font = font(23, 900, FONT_SERIF);
+      ctx.fillText(card.title, cx + cw / 2 + 24, cy + 21, cw - 60);
+      drawPhoto(ctx, state.photos[index], slot, index);
+      [card.sub1, card.sub2].forEach((line, j) => drawFittedLine(ctx, line, {
+        x:cx+cw/2, y:cy+320+j*23, maxWidth:cw-16, maxSize:16, minSize:11,
+        weight:700, family:FONT_SANS, color:COLORS.navy, align:'center', baseline:'middle'
+      }));
+      ctx.strokeStyle = COLORS.navy;
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(cx+.65, cy+.65, cw-1.3, CARD_H-1.3);
+      ctx.restore();
+      return;
+    }
     drawInfoPanel(ctx, index, card, cx, cy);
     drawPhoto(ctx, state.photos[index], slot, index);
 
@@ -1374,16 +1434,20 @@
   /* ————————————————————————————————
      九宫格交互覆盖层
      ———————————————————————————————— */
+  function positionSlot(button, rect) {
+      button.style.left = (rect.x / BASE.w * 100) + '%';
+      button.style.top = (rect.y / BASE.h * 100) + '%';
+      button.style.width = (rect.w / BASE.w * 100) + '%';
+      button.style.height = (rect.h / BASE.h * 100) + '%';
+  }
+
   function buildSlots() {
     SLOTS.forEach((rect, i) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'slot';
       button.dataset.index = String(i);
-      button.style.left = (rect.x / BASE.w * 100) + '%';
-      button.style.top = (rect.y / BASE.h * 100) + '%';
-      button.style.width = (rect.w / BASE.w * 100) + '%';
-      button.style.height = (rect.h / BASE.h * 100) + '%';
+      positionSlot(button, rect);
 
       const tag = document.createElement('span');
       tag.className = 'slot-tag';
@@ -1617,6 +1681,7 @@
     const outH = BASE.h * state.exportScale;
     el.previewMeta.textContent = '导出 ' + outW + ' × ' + outH + ' px';
 
+    layoutButtons.forEach(b => { b.disabled = state.busy; });
     el.exportBtn.disabled = missing > 0 || state.busy;
     el.exportLabel.textContent = state.busy ? '正在处理…' : '导出成片 PNG';
 
@@ -1829,7 +1894,7 @@
         const blob = await new Promise((resolve, reject) => {
           canvas.toBlob((result) => result ? resolve(result) : reject(new Error('浏览器没有返回 PNG 数据')), 'image/png');
         });
-        const filename = 'K9-puppy-play_' + safeHandle() + '_' + canvas.width + 'x' + canvas.height + '.png';
+        const filename = (large ? 'K9-puppy-play_large_' : 'K9-puppy-play_') + safeHandle() + '_' + canvas.width + 'x' + canvas.height + '.png';
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
