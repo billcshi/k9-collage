@@ -1,5 +1,9 @@
 # K9拼图工坊
 
+> [!WARNING]
+> **18+｜仅限成年人**
+> 本工具含成人主题。未满 18 岁请勿下载或使用。
+
 [下载单文件](https://raw.githubusercontent.com/billcshi/k9-collage/main/docs/index.html)
 
 选择九张照片，调整构图、旋转和署名，导出 PNG。无需安装或构建。
