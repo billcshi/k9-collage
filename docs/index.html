@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0oH2yNyBOF4HptYjJY+qHYs1VTaw1HDCJHoPY+VcrsY='; style-src 'sha256-9ZeJDm1d0xJxjwlYtxthImId/AHBrTkFwXDVFz/TmWM='; img-src data: blob:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-GsvOslsxcGqHx4+VjyPdTaWRmtH0WuwLrTptzDpDO5Y='; style-src 'sha256-hYNf1oHgEcGjsJ8n8wzGHNg8Gju/VmBhsbZGQXY1CDw='; img-src data: blob:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1b54'/%3E%3Crect x='14' y='14' width='16' height='16' rx='3' fill='%23f3cf35'/%3E%3Crect x='34' y='14' width='16' height='16' rx='3' fill='%23f3cf35' opacity='.42'/%3E%3Crect x='14' y='34' width='16' height='16' rx='3' fill='%23f3cf35' opacity='.42'/%3E%3Crect x='34' y='34' width='16' height='16' rx='3' fill='%23f3cf35'/%3E%3C/svg%3E">
 <title>K9拼图工坊</title>
 <style>
@@ -243,6 +243,9 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
   }
+  .detail-toggle { display:flex; align-items:center; gap:8px; min-height:44px; margin-bottom:10px; padding:0 12px; background:#edf1f9; color:var(--navy); border-radius:11px; font-size:14px; cursor:pointer; }
+  .detail-toggle strong { margin-right:auto; }
+  #showDetails { width:18px; height:18px; accent-color:var(--navy); cursor:pointer; }
 </style>
 </head>
 <body>
@@ -263,10 +266,10 @@
       <span id="previewMeta">导出 1810 × 2560 px</span>
     </div>
 
-    <div class="segmented" role="group" aria-label="海报版式">
-      <button type="button" data-layout="full" class="active" aria-pressed="true">完整版</button>
-      <button type="button" data-layout="large" aria-pressed="false">大图版</button>
-    </div>
+    <label class="detail-toggle">
+      <strong id="layoutName">大图版</strong>
+      <input id="showDetails" type="checkbox" autocomplete="off">显示详细描述
+    </label>
     <div class="poster-wrap" id="posterWrap">
       <canvas id="poster" width="1810" height="2560" aria-label="K9 puppy play 九宫格拼图预览"></canvas>
       <div class="slot-layer" id="slotLayer"></div>
@@ -331,9 +334,9 @@
     </section>
 
     <section class="panel">
-      <div class="step-head"><span class="step-num">3</span><h2 id="exportHeading">脚注与导出</h2>
-      <p class="hint" id="largeHint" hidden>大图版仅保留简短说明。详细步骤和注意事项请查看完整版。</p></div>
-      <div class="note-control">
+      <div class="step-head"><span class="step-num">3</span><h2 id="exportHeading">导出大图版</h2></div>
+      <p class="hint" id="largeHint">勾选预览上方的「显示详细描述」，即可查看并导出详细步骤和注意事项。</p>
+      <div class="note-control" hidden>
         <div class="control-label">
           <label for="noteSizeRange">脚注字号（全图统一）</label>
           <output id="noteSizeValue" for="noteSizeRange">10.4 px</output>
@@ -483,7 +486,7 @@
   const NOTE_SIZE_MAX = 12.5;
   const NOTE_SIZE_DEFAULT = 10.4;
 
-  let large = false;
+  let large = true;
   const fullSlots = CARDS.map((card, i) => {
     const col = COLS[i % 3];
     const row = ROWS[Math.floor(i / 3)];
@@ -542,17 +545,21 @@
   };
 
   const slotEls = [];
-  const SLOTS = fullSlots.map(rect => ({...rect}));
-  const layoutButtons = Array.from(document.querySelectorAll('[data-layout]'));
-  layoutButtons.forEach(button => button.addEventListener('click', () => {
-    const next = button.dataset.layout === 'large';
-    if (state.busy || drag || next === large) return;
+  const largeSlots = fullSlots.map((rect,i) => {
+    const col = COLS[i % 3];
+    return {x:col.x, y:rect.y+42, w:col.w, h:264};
+  });
+  const SLOTS = largeSlots.map(rect => ({...rect}));
+  const details = document.getElementById('showDetails');
+  details.checked = false;
+  details.addEventListener('change', () => {
+    const next = !details.checked;
+    if (state.busy || drag || next === large) { details.checked = !large; return; }
     large = next;
     SLOTS.forEach((rect,i) => {
-      const col = COLS[i % 3];
       const photo = state.photos[i];
       const before = photo && photoMetrics(photo, rect).scale;
-      Object.assign(rect, large ? {x:col.x, y:fullSlots[i].y+42, w:col.w, h:264} : fullSlots[i]);
+      Object.assign(rect, large ? largeSlots[i] : fullSlots[i]);
       if (photo) {
         const ratio = photoMetrics(photo, rect).scale / before;
         photo.panX *= ratio;
@@ -561,17 +568,14 @@
       }
       positionSlot(slotEls[i], rect);
     });
-    layoutButtons.forEach(b => {
-      b.classList.toggle('active', b === button);
-      b.setAttribute('aria-pressed', String(b === button));
-    });
+    document.getElementById('layoutName').textContent = large ? '大图版' : '完整版';
     document.querySelector('.note-control').hidden = large;
     document.getElementById('largeHint').hidden = !large;
     document.getElementById('exportHeading').textContent = large ? '导出大图版' : '脚注与导出';
     state.lastExport = null;
     updateUI();
     scheduleRender();
-  }));
+  });
   let pendingOneIndex = -1;
   let drag = null;
   let dragDepth = 0;
@@ -1681,7 +1685,7 @@
     const outH = BASE.h * state.exportScale;
     el.previewMeta.textContent = '导出 ' + outW + ' × ' + outH + ' px';
 
-    layoutButtons.forEach(b => { b.disabled = state.busy; });
+    details.disabled = state.busy;
     el.exportBtn.disabled = missing > 0 || state.busy;
     el.exportLabel.textContent = state.busy ? '正在处理…' : '导出成片 PNG';
 
